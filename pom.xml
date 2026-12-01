@@ -16,6 +16,8 @@
         <maven.compiler.source>21</maven.compiler.source>
         <maven.compiler.target>21</maven.compiler.target>
 		<maven.compiler.release>21</maven.compiler.release>
+        <!-- Keeps parameter names in the bytecode, so @Tool arguments reach the model by name, not arg0. -->
+        <maven.compiler.parameters>true</maven.compiler.parameters>
         <appjars.ai-support.version>2.3.0</appjars.ai-support.version>
         <vaadin.version>25.2.3</vaadin.version>
         <error-window-vaadin.version>4.2.0</error-window-vaadin.version>
@@ -148,6 +150,13 @@
             <groupId>com.appjars</groupId>
             <artifactId>appjars-ai-support-flow</artifactId>
             <version>${appjars.ai-support.version}</version>
+        </dependency>
+
+        <!-- Needed at compile scope to write @Tool beans; ai-support brings LangChain4j at runtime. -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-core</artifactId>
+            <version>1.23.0</version>
         </dependency>
 
         <dependency>
