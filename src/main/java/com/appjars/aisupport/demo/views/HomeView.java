@@ -93,6 +93,7 @@ public class HomeView extends VerticalLayout implements HasDynamicTitle {
     Div cards = new Div(
       featureCard(VaadinIcon.COMMENTS, "features.chat"),
       featureCard(VaadinIcon.MAGIC, "features.assistants"),
+      featureCard(VaadinIcon.TOOLS, "features.tools"),
       featureCard(VaadinIcon.BOOK, "features.rag"),
       featureCard(VaadinIcon.SERVER, "features.llms"),
       featureCard(VaadinIcon.CLIPBOARD_TEXT, "features.prompts"),
