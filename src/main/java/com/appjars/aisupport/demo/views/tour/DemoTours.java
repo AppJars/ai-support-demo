@@ -209,12 +209,15 @@ public final class DemoTours {
         new StepDef("chat.assistants", testId(TestIds.CHAT_ASSISTANT_SELECTOR), "bottom", false, false),
         new StepDef("chat.input", testId(TestIds.MESSAGE_INPUT), "top", false, false),
         new StepDef("chat.send", testId(TestIds.MESSAGE_BUTTON), "top", false, false),
-        new StepDef("chat.rag", null, null, false, true)
+        new StepDef("chat.mode", null, null, false, false),
+        new StepDef("chat.rag", null, null, false, false),
+        new StepDef("chat.tools", null, null, false, true)
       );
       case ASSISTANTS -> List.of(
         new StepDef("assistants.intro", null, null, true, false),
         new StepDef("assistants.grid", testId(TestIds.ASSISTANTS_GRID), "top", false, false),
         new StepDef("assistants.create", testId(TestIds.ASSISTANTS_NEW_BUTTON), "bottom", false, false),
+        new StepDef("assistants.tools", null, null, false, false),
         new StepDef("assistants.default", null, null, false, true)
       );
       case PROMPTS -> List.of(
