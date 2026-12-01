@@ -21,12 +21,13 @@ automatically (and skips anything that already exists on later restarts):
 
 | Entity | Value | Purpose |
 |--------|-------|---------|
-| **LLMs** | `llama3.2:3b` (Ollama) + a **disabled OpenAI placeholder** | The working local model, plus a ready-to-fill OpenAI entry |
+| **LLMs** | `llama3.2:3b` (Ollama) + **disabled OpenAI, Anthropic and Gemini placeholders** | The working local model, plus ready-to-fill hosted providers, each with the content types its model accepts |
 | **Prompts** | `General Prompt`, `Support Prompt — Customer`, `Support Prompt — Internal` | Markdown system prompts, each seeded with **revision history** |
 | **Categories** | `Product Knowledge Base`, `Internal Support Playbook` | Two separate knowledge bases |
 | **Documents** | `Zephyr One Support Guide`, `Zephyr One Internal Playbook` | Fictional docs embedded as vectors for RAG |
-| **Assistants** | `General Assistant` *(default)*, `Support Assistant`, `Support Assistant (Internal)` | Plain chat + two document-grounded assistants |
-| **Conversations** | A customer support chat + a general chat | Pre-built so the chat and LLM Inspector are populated on first run |
+| **Tools** | `MowerRegistryTools`, `RmaTools` | `@Tool` beans over a fictional mower registry and RMA desk |
+| **Assistants** | `General Assistant` *(default)*, `Support Assistant`, `Support Assistant (Internal)` | Plain chat + two document-grounded assistants, each assigned its own tools |
+| **Conversations** | Four chats: support with a human takeover, general, a tool call and a voice note | Pre-built so the chat and LLM Inspector are populated on first run |
 
 ### Assistants and knowledge bases: seeing RAG clearly
 
@@ -43,18 +44,44 @@ The demo ships three assistants on purpose:
 The knowledge bases live at `src/main/resources/documents/zephyr-one-support.md` (customer) and
 `zephyr-one-internal-playbook.md` (internal) — open them to see the facts each assistant can ground on.
 
+### Tools: assigned per assistant
+
+Two `@Tool` beans in `com.appjars.aisupport.demo.tools` (the package `appjars.aisupport.tooling.allowedPackages`
+points at) work on fictional data, so you can see an assistant call your own code:
+
+| Tool bean | Tools | Assigned to |
+|---|---|---|
+| `MowerRegistryTools` | `lookUpMower`, `checkWarranty`, `showDockWiringDiagram` (returns an image) | **Support Assistant**, as the whole class |
+| `RmaTools` | `getRmaStatus`, `openRma` | **Support Assistant (Internal)**, as the whole class, plus the single `lookUpMower` tool |
+
+The General Assistant has no tools. Open an assistant's **Tools** tab to see both kinds of
+assignment: a whole class also covers the tools added to it later; a single tool covers just that
+one. The registry knows the serial numbers `ZO-2207-0418` (Sophia's), `ZO-2311-1093` and
+`ZO-2402-0077` (Leo's).
+
+`showDockWiringDiagram` returns an image, which ai-support stores with the answer and sends only to
+models that read images in tool results (OpenAI on the Responses API, Anthropic, Gemini). The local
+Ollama model receives a note naming the image instead.
+
 ### Pre-seeded conversations
 
-So the app is not empty on first run, two conversations are seeded (no LLM is called to produce them —
-the messages are fixed):
+So the app is not empty on first run, four conversations are seeded (no LLM is called to produce
+them — the messages are fixed):
 
-- A **support chat**: *Leo* (customer) asks the Support Assistant about error E-27, the assistant
-  answers from the guide, and *Olivia* (admin) steps in — including one **admin-only** internal note.
+- A **support chat** in **manual** mode: *Leo* (customer) asks the Support Assistant about error E-27,
+  the assistant answers from the guide, and *Olivia* (admin) takes the conversation over, so the
+  assistant stops answering it. She also leaves an **admin-only** internal note that **mentions**
+  *Marcus*.
 - A **general chat**: *Sophia* (customer) chats with the General Assistant.
+- A **warranty chat**: Sophia gives the Support Assistant her serial number and it calls the
+  `checkWarranty` tool before answering.
+- A **voice note chat**: Leo asks about the dock warranty with a recorded **voice note**; its
+  transcript shows under the audio, and it is what the text-only model read.
 
 This shows the visibility model (admins see every conversation and the admin-only note; each customer
 sees only their own), and it populates the **LLM Inspector** — open the support conversation there to
-see the retrieved document chunk that grounded the answer.
+see the retrieved document chunk that grounded the answer, or the warranty conversation to see the
+tools sent to the model and the call it made.
 
 ---
 
@@ -100,7 +127,8 @@ On first startup you will see log lines like:
 ```
 INFO  DemoDataInitializer  - Created LLM 'llama3.2:3b'.
 INFO  DemoDataInitializer  - Created disabled OpenAI placeholder LLM.
-INFO  DemoDataInitializer  - Created prompt 'Support Prompt — Customer' with 2 revisions.
+INFO  DemoDataInitializer  - Created disabled Anthropic placeholder LLM.
+INFO  DemoDataInitializer  - Created prompt 'Support Prompt — Customer' with 3 revisions.
 INFO  DemoDataInitializer  - Created category 'Internal Support Playbook'.
 INFO  DemoDataInitializer  - Embedded document 'Zephyr One Support Guide'.
 INFO  DemoDataInitializer  - Created assistant 'Support Assistant (Internal)'.
@@ -149,7 +177,7 @@ Click **Sign in** and pick any of the four demo accounts — no password needed:
 |---------|------|---------------|
 | **Olivia** | Administrator | Support Lead — sees **every** customer conversation and can post internal, admin-only notes |
 | **Marcus** | Administrator | AI Manager — configures assistants, models, prompts and the knowledge base |
-| **Sophia** | Customer | Chats with support and the AI assistant; sees only her own conversation |
+| **Sophia** | Customer | Chats with support and the AI assistant; sees only her own conversations |
 | **Leo** | Customer | A second customer identity, handy for trying a multi-user conversation |
 
 Sign in as an administrator to see the whole picture, or as a customer to see the end-user
@@ -168,10 +196,23 @@ switch between the two assistants:
   The answers come straight from the knowledge base. Now ask something that isn't in the guide and
   it will honestly tell you it doesn't have that information.
 
+- With the **Support Assistant**, give a serial number to make it call a tool:
+  - *"Is my Zephyr One ZO-2207-0418 still under warranty?"*
+  - *"Show me how the boundary wire connects to the dock."*
+
+  Then open the conversation in the **LLM Inspector** to see the tool call, its arguments and result.
+  A small local model does not always decide to call a tool; the hosted providers do so reliably.
+
 - With the **General Assistant**, ask anything — it behaves like a normal chatbot.
 
-You can also attach files to a message (up to 3 per message, 10 MB each). Images, audio, video and
-PDFs are passed to the model when it is multimodal.
+You can also attach files to a message (up to 3 per message, 10 MB each). Each LLM declares the
+content types its model accepts, editable in its form: the local model reads text only, so a PDF
+reaches it as its text and other files as a note naming them. Markdown, CSV and Excel files are
+accepted too.
+
+Voice notes can be recorded where the assistant's model hears audio or the **system LLM** transcribes
+it. The local Ollama model does neither, so the recorder appears once you mark an OpenAI or Gemini
+LLM as the system LLM.
 
 ### The admin panel
 
@@ -196,13 +237,18 @@ docker exec ollama ollama pull llama3.1:8b
 
 Then go to **LLMs**, edit the `llama3.2:3b` entry and update the `modelName` in its configuration.
 
-### Use OpenAI instead
+### Use a hosted provider instead
 
-For much faster, higher-quality responses, use the pre-seeded **OpenAI (add your key)** entry:
+For much faster, higher-quality responses, use one of the pre-seeded **OpenAI**, **Anthropic** or
+**Gemini (add your key)** entries:
 
-1. Go to **LLMs** and edit **OpenAI (add your key)** — it starts *disabled*.
-2. Replace `<YOUR_API_KEY>` and `<YOUR_OPENAI_MODEL>` in its configuration (e.g. `gpt-4o-mini`), then enable it.
-3. Go to **Assistants**, edit an assistant and switch its LLM to the OpenAI entry.
+1. Go to **LLMs** and edit the entry — it starts *disabled*.
+2. Enter your API key and a model name (e.g. `gpt-5-mini`), then enable it. Use **Test** to check the
+   configuration before saving.
+3. Go to **Assistants**, edit an assistant and switch its LLM to that entry.
+
+The OpenAI entry uses the **Responses** API with reasoning effort `low`, which OpenAI's reasoning
+models need to call tools. Clear the reasoning effort for a model that does not reason.
 
 ---
 
@@ -235,11 +281,15 @@ Every property is documented in the
 | **Retrieval (RAG)** | Chunks per query, similarity threshold and aggregation limits |
 | **RAG Scoring Model** | Optional ONNX re-ranker used to score retrieved chunks |
 | **Advanced RAG** | Search-query guidance file, queries generated per message and length limits |
-| **Prompts and Moderation** | Summary and moderation guidance files, moderation toggle and reply |
-| **LLM Models and Tokenizers** | Request timeout, moderation model, Ollama context window and tokenizer paths |
+| **Prompts and Moderation** | Assistant rules, summary and moderation guidance files, summary timing, moderation toggle and reply |
+| **LLM Models and Tokenizers** | Request timeout, moderation model, Anthropic answer limit, Ollama context window, model catalog and tokenizer paths |
+| **Transcription** | Whether audio is transcribed, and OpenAI's speech-to-text model |
+| **Chat Messages** | Longest message and longest context a message carries |
 | **Chat Attachments** | Storage directory and the per-message file count and size limits |
+| **Chat Memory** | Token budgets of a session's memory, attachment and media estimates, and the summarizer |
 | **Tooling** | Packages scanned for `@Tool`-annotated beans exposed to the LLM |
 | **Channels** | WhatsApp / Facebook / Instagram toggles, webhook secrets and verify tokens |
+| **Embedded Chat** | The `<ai-support-chat>` web component for other sites (disabled in the demo): hosts, visitor key, features, limits and purge |
 | **Date and Time Formatting** | Date, time and datetime display patterns |
 | **Scheduled Maintenance** | Schedules and rules for closing idle sessions and pruning old records |
 | **View Routes** | URL paths for each view |
