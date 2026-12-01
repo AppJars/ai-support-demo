@@ -161,6 +161,13 @@
             </exclusions>
         </dependency>
         
+        <!-- Logging backend: Spring Boot's default one is excluded above, and ai-support no longer
+             brings one. -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-log4j2</artifactId>
+        </dependency>
+
 		<dependency>
 			<groupId>org.projectlombok</groupId>
 			<artifactId>lombok</artifactId>
