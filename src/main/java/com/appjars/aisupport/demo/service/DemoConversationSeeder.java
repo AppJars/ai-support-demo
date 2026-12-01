@@ -38,6 +38,7 @@ import com.appjars.aisupport.model.MessageDto;
 import com.appjars.aisupport.model.ParticipantDto;
 import com.appjars.aisupport.model.SenderType;
 import com.appjars.aisupport.model.SessionDto;
+import com.appjars.aisupport.model.integrations.channel.ChannelDto;
 import com.appjars.aisupport.model.util.EmbeddingChunk;
 import com.appjars.aisupport.model.util.OfferedTool;
 import com.appjars.aisupport.model.util.ToolCall;
@@ -55,6 +56,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Comparator;
+import java.util.function.Consumer;
 import java.util.List;
 import java.util.Map;
 import lombok.RequiredArgsConstructor;
@@ -80,6 +82,11 @@ import org.springframework.stereotype.Component;
  * <li><b>Voice note conversation</b> — Leo asks the Support Assistant a question with a recorded
  * voice note; its stored transcript is shown under the audio and is what the text-only model
  * read.</li>
+ * <li><b>WhatsApp conversation</b> (closed) — a customer writing from WhatsApp, answered by the
+ * Support Assistant. It is closed, so nobody replies to it: the channel's credentials are made up
+ * and a reply would fail to reach Meta.</li>
+ * <li><b>Website conversation</b> — an anonymous visitor of the Web channel, named the way the
+ * embedded chat names them.</li>
  * </ul>
  *
  * Result: admins see every conversation (and the admin-only note); each customer sees only their
@@ -95,6 +102,11 @@ public class DemoConversationSeeder implements HasLogger {
     private static final String AI_MANAGER = "Marcus";
 
     private static final String SOPHIA_SERIAL = "ZO-2207-0418";
+
+    // A WhatsApp user is named after their profile and identified by their phone number.
+    private static final String WHATSAPP_CUSTOMER = "Daniel Brooks";
+    private static final String WHATSAPP_CUSTOMER_PHONE = "15550147731";
+    private static final String WEB_VISITOR = "visitor-3f9a2c";
 
     private static final String VOICE_NOTE_RESOURCE = "attachments/voice-note-dock-warranty.m4a";
     private static final String VOICE_NOTE_FILENAME = "voice-note-dock-warranty.m4a";
@@ -117,7 +129,8 @@ public class DemoConversationSeeder implements HasLogger {
     private final MowerRegistryTools mowerRegistryTools;
 
     /** Seeds the demo conversations once, only if no session exists yet (so restarts are safe). */
-    public void seed(AssistantDto generalAssistant, AssistantDto customerSupportAssistant) {
+    public void seed(AssistantDto generalAssistant, AssistantDto customerSupportAssistant,
+        ChannelDto whatsappChannel, ChannelDto webChannel) {
         if (!sessionService.findAll().isEmpty()) {
             return;
         }
@@ -125,6 +138,8 @@ public class DemoConversationSeeder implements HasLogger {
         seedGeneralConversation(generalAssistant);
         seedWarrantyConversation(customerSupportAssistant);
         seedVoiceNoteConversation(customerSupportAssistant);
+        seedWhatsappConversation(customerSupportAssistant, whatsappChannel);
+        seedWebConversation(customerSupportAssistant, webChannel);
         logger().info("Seeded demo conversations.");
     }
 
@@ -262,6 +277,58 @@ public class DemoConversationSeeder implements HasLogger {
         linkExchange(question, answer, voiceNoteExchange(session, question, answer, assistant));
     }
 
+    private void seedWhatsappConversation(AssistantDto assistant, ChannelDto channel) {
+        Instant start = Instant.now().minus(Duration.ofDays(1)).truncatedTo(ChronoUnit.MILLIS);
+
+        SessionDto session = createSession(WHATSAPP_CUSTOMER, "Zephyr One on a 30% slope (WhatsApp)",
+            assistant, SessionType.AUTOMATIC, s -> {
+                s.setChannel(channel);
+                s.setExternalId(WHATSAPP_CUSTOMER_PHONE);
+            });
+        participantService.saveAll(List.of(
+            participant(session, WHATSAPP_CUSTOMER, false, false, start.minusSeconds(60)),
+            participant(session, assistant.getName(), true, true, start.minusSeconds(60))));
+
+        MessageDto question = save(message(session, WHATSAPP_CUSTOMER, SenderType.EXTERNAL, start,
+            "Hi! My garden has a slope of about 30%. Can the Zephyr One handle it?")
+                .processed(true).build());
+        MessageDto answer = save(message(session, assistant.getName(), SenderType.AUTOMATIC,
+            start.plusSeconds(6),
+            "Hi Daniel! Yes — the Zephyr One handles slopes of up to **35%**, so a 30% slope is fine. "
+                + "Keep in mind that running it on steeper slopes is not covered by the warranty.")
+                .processed(true).build());
+        linkExchange(question, answer, ragExchange(session, question, "External", answer, assistant,
+            "Zephyr One maximum slope", "chunk-zephyr-slope", "2",
+            "Maximum slope | 35%", 6, "2. Specifications"));
+        save(message(session, WHATSAPP_CUSTOMER, SenderType.EXTERNAL, start.plusSeconds(60),
+            "Great, thanks! 👍").processed(true).build());
+        sessionService.close(session);
+    }
+
+    private void seedWebConversation(AssistantDto assistant, ChannelDto channel) {
+        Instant start = Instant.now().minus(Duration.ofMinutes(10)).truncatedTo(ChronoUnit.MILLIS);
+
+        SessionDto session = createSession(WEB_VISITOR, "Charging time of the Zephyr One (website)",
+            assistant, SessionType.AUTOMATIC, s -> s.setChannel(channel));
+        participantService.saveAll(List.of(
+            participant(session, WEB_VISITOR, false, false, start.minusSeconds(60)),
+            participant(session, assistant.getName(), true, true, start.minusSeconds(60))));
+
+        MessageDto question = save(message(session, WEB_VISITOR, SenderType.USER, start,
+            "How long does the Zephyr One take to charge, and how long does it mow per charge?")
+                .processed(true).build());
+        MessageDto answer = save(message(session, assistant.getName(), SenderType.AUTOMATIC,
+            start.plusSeconds(5),
+            "A full charge on the **HomeBase Z** dock takes about **65 minutes**, and the Zephyr One "
+                + "mows for about **90 minutes** per charge. It returns to the dock by itself when the "
+                + "battery runs low.")
+                .processed(true).build());
+        linkExchange(question, answer, ragExchange(session, question, "User", answer, assistant,
+            "Zephyr One charging and mowing time", "chunk-zephyr-charging", "2",
+            "Typical mowing time per charge | 90 minutes\nTypical charging time | 65 minutes", 14,
+            "2. Specifications"));
+    }
+
     /**
      * Copies the bundled recording to where ai-support keeps the attachments of that message, and
      * stores it with its transcript, as if the system LLM had already transcribed it.
@@ -303,6 +370,13 @@ public class DemoConversationSeeder implements HasLogger {
 
     private SessionDto createSession(String owner, String summary, AssistantDto assistant,
         SessionType type) {
+        return createSession(owner, summary, assistant, type, session -> {
+        });
+    }
+
+    /** Creates a session after {@code customize} sets what a channel session adds, such as its channel. */
+    private SessionDto createSession(String owner, String summary, AssistantDto assistant,
+        SessionType type, Consumer<SessionDto> customize) {
         SessionDto session = SessionDto.builder()
             .userId(owner)
             .summary(summary)
@@ -310,6 +384,7 @@ public class DemoConversationSeeder implements HasLogger {
             .status(SessionStatus.ACTIVE)
             .assistant(assistant)
             .build();
+        customize.accept(session);
         session.setId(sessionService.createSession(session));
         return session;
     }
@@ -376,6 +451,31 @@ public class DemoConversationSeeder implements HasLogger {
             .ragOutputTokenCount(0)
             .ragTimeMs(320L)
             .embeddingChunks(List.of(chunk))
+            .build();
+    }
+
+    /** A single-call RAG exchange whose one retrieved chunk quotes the customer guide. */
+    private LlmExchangeDto ragExchange(SessionDto session, MessageDto question, String role,
+        MessageDto answer, AssistantDto a, String query, String chunkId, String chunkIndex,
+        String chunkText, int chunkTokens, String section) {
+        return baseExchange(session, answer, a)
+            .promptTokenCount(120)
+            .inputTokenCount(640)
+            .outputTokenCount(estimateTokens(answer.getContent()))
+            .request(request(a, userMessage(question, role, question.getContent())))
+            .response(aiMessage(answer.getContent()))
+            .offeredTools(offeredTools(MowerRegistryTools.class, 1))
+            .toolCalls(List.of())
+            .modelCallCount(1)
+            .ragQueries(List.of(query))
+            .ragRequestContent(query)
+            .ragInputTokenCount(estimateTokens(query))
+            .ragOutputTokenCount(0)
+            .ragTimeMs(280L)
+            .embeddingChunks(List.of(new EmbeddingChunk(
+                chunkId, 0.84, chunkIndex, "zephyr-one-support", "Zephyr One Support Guide", null,
+                null, "Product Knowledge Base", chunkText, chunkTokens, false, Map.of(query, 0.84),
+                Map.of("section", section))))
             .build();
     }
 
