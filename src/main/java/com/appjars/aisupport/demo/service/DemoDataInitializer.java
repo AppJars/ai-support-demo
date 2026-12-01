@@ -25,11 +25,14 @@ import com.appjars.aisupport.business.service.DocumentService;
 import com.appjars.aisupport.business.service.LlmService;
 import com.appjars.aisupport.business.service.PromptService;
 import com.appjars.aisupport.common.LlmType;
+import com.appjars.aisupport.demo.tools.MowerRegistryTools;
+import com.appjars.aisupport.demo.tools.RmaTools;
 import com.appjars.aisupport.model.AssistantDto;
 import com.appjars.aisupport.model.CategoryDto;
 import com.appjars.aisupport.model.DocumentDto;
 import com.appjars.aisupport.model.LlmDto;
 import com.appjars.aisupport.model.PromptDto;
+import com.appjars.aisupport.model.ToolAssignmentDto;
 import com.appjars.aisupport.model.filters.AssistantFilter;
 import com.appjars.aisupport.model.filters.DocumentFilter;
 import com.appjars.service.HasLogger;
@@ -51,14 +54,17 @@ import org.springframework.stereotype.Component;
  * Seeds the demo data on first startup so the app is usable and compelling immediately. It creates a
  * small but complete catalog:
  * <ul>
- * <li>two <b>LLMs</b>: a working local Ollama model and a disabled <b>OpenAI</b> placeholder the
- * evaluator can complete with their own key;</li>
- * <li>three <b>prompts</b> written in Markdown, each with a couple of revisions to showcase the
- * revision history;</li>
+ * <li>four <b>LLMs</b>: a working local Ollama model and disabled <b>OpenAI</b>, <b>Anthropic</b>
+ * and <b>Gemini</b> placeholders the evaluator can complete with their own key, each declaring the
+ * content types its model accepts;</li>
+ * <li>three <b>prompts</b> written in Markdown, each with a few revisions to showcase the revision
+ * history;</li>
  * <li>two knowledge-base <b>categories</b>, each with its own fictional <b>document</b>;</li>
- * <li>three <b>assistants</b>: a General Assistant (plain chat) and two document-grounded support
- * assistants — one customer-facing, one internal — bound to different categories so their
- * answers differ.</li>
+ * <li>three <b>assistants</b>: a General Assistant (plain chat, no tools) and two document-grounded
+ * support assistants — one customer-facing, one internal — bound to different categories so their
+ * answers differ. The customer one is assigned the whole {@link MowerRegistryTools} class; the
+ * internal one the {@link RmaTools} class plus the single {@code lookUpMower} tool, showing both
+ * kinds of tool assignment.</li>
  * </ul>
  * Once the catalog exists, {@link DemoConversationSeeder} adds a couple of pre-built conversations
  * and a matching LLM Inspector exchange. Every entity is created only if missing, so restarts are
@@ -70,13 +76,28 @@ public class DemoDataInitializer implements HasLogger {
 
     // LLMs -------------------------------------------------------------------------------------
     private static final String LLM_NAME = "llama3.2:3b";
+    // llama3.2:3b reads text only, which is what the model catalog would prefill for it as well.
     private static final String LLM_CONFIGURATION =
-        "{\"host\":\"http://localhost\",\"port\":\"11434\",\"modelName\":\"llama3.2:3b\"}";
+        "{\"host\":\"http://localhost\",\"port\":\"11434\",\"modelName\":\"llama3.2:3b\","
+            + "\"contentTypes\":[\"TEXT\"]}";
 
+    // Disabled placeholders: the evaluator fills in the key and model to switch the demo to a hosted
+    // provider. OpenAI goes through the Responses API, the one its reasoning models call tools with.
     private static final String OPENAI_LLM_NAME = "OpenAI (add your key)";
-    // Disabled placeholder: the evaluator fills in the key and model to switch the demo to OpenAI.
     private static final String OPENAI_CONFIGURATION =
-        "{\"key\":\"<YOUR_API_KEY>\",\"modelName\":\"<YOUR_OPENAI_MODEL>\",\"url\":\"https://api.openai.com/v1\"}";
+        "{\"key\":\"<YOUR_API_KEY>\",\"modelName\":\"<YOUR_OPENAI_MODEL>\","
+            + "\"url\":\"https://api.openai.com/v1\",\"api\":\"RESPONSES\",\"reasoningEffort\":\"low\","
+            + "\"imageDetail\":\"high\",\"contentTypes\":[\"TEXT\",\"IMAGE\",\"PDF\"]}";
+
+    private static final String ANTHROPIC_LLM_NAME = "Anthropic (add your key)";
+    private static final String ANTHROPIC_CONFIGURATION =
+        "{\"key\":\"<YOUR_API_KEY>\",\"modelName\":\"<YOUR_CLAUDE_MODEL>\","
+            + "\"contentTypes\":[\"TEXT\",\"IMAGE\",\"PDF\"]}";
+
+    private static final String GEMINI_LLM_NAME = "Gemini (add your key)";
+    private static final String GEMINI_CONFIGURATION =
+        "{\"key\":\"<YOUR_API_KEY>\",\"modelName\":\"<YOUR_GEMINI_MODEL>\","
+            + "\"contentTypes\":[\"TEXT\",\"IMAGE\",\"AUDIO\",\"VIDEO\",\"PDF\"]}";
 
     // Knowledge base ---------------------------------------------------------------------------
     private static final String CUSTOMER_CATEGORY_NAME = "Product Knowledge Base";
@@ -87,8 +108,9 @@ public class DemoDataInitializer implements HasLogger {
     private static final String INTERNAL_DOCUMENT_NAME = "Zephyr One Internal Playbook";
     private static final String INTERNAL_DOCUMENT_RESOURCE = "documents/zephyr-one-internal-playbook.md";
 
-    // Prompts are written in Markdown (it renders in the editor and in chat) and seeded with a second
-    // revision so the revision history has something to show.
+    // Prompts are written in Markdown (it renders in the editor and in chat) and seeded with later
+    // revisions so the revision history has something to show. ai-support puts its own fixed rules
+    // before every prompt, so these only describe the assistant itself.
     private static final String GENERAL_PROMPT_NAME = "General Prompt";
     private static final String GENERAL_PROMPT_V1 = """
         You are a friendly, general-purpose AI assistant.
@@ -114,6 +136,10 @@ public class DemoDataInitializer implements HasLogger {
 
 
         - Greet the customer and keep a warm, reassuring tone.""";
+    private static final String CUSTOMER_PROMPT_V3 = CUSTOMER_PROMPT_V2 + """
+
+        - When the customer gives a serial number, check that mower's warranty with your tools
+          instead of estimating it from the guide.""";
 
     private static final String INTERNAL_PROMPT_NAME = "Support Prompt — Internal";
     private static final String INTERNAL_PROMPT_V1 = """
@@ -128,6 +154,10 @@ public class DemoDataInitializer implements HasLogger {
 
 
         - Call out explicitly when a case must be escalated to the Support Lead.""";
+    private static final String INTERNAL_PROMPT_V3 = INTERNAL_PROMPT_V2 + """
+
+        - Look a mower up by its serial number before advising, and open an RMA with the RMA tools
+          only once the playbook's diagnosis confirms a hardware fault.""";
 
     // Assistants ---------------------------------------------------------------------------------
     private static final String GENERAL_ASSISTANT_NAME = "General Assistant";
@@ -141,17 +171,32 @@ public class DemoDataInitializer implements HasLogger {
     private final AssistantService assistantService;
     private final DemoConversationSeeder conversationSeeder;
 
+    // Tool beans are assigned by their Spring bean name, tools by their method name.
+    private static final String MOWER_TOOLS_BEAN = "mowerRegistryTools";
+    private static final String RMA_TOOLS_BEAN = "rmaTools";
+    private static final String LOOK_UP_MOWER_TOOL = "lookUpMower";
+
+    /** One revision of a seeded prompt: who saved it, why, and what it said. */
+    private record Revision(String author, String comment, String content) {}
+
     @EventListener(ApplicationReadyEvent.class)
     public void initialize() {
         LlmDto llm = getOrCreateLlm();
-        getOrCreateOpenAiPlaceholder();
+        getOrCreatePlaceholder(OPENAI_LLM_NAME, LlmType.OPEN_AI, OPENAI_CONFIGURATION);
+        getOrCreatePlaceholder(ANTHROPIC_LLM_NAME, LlmType.ANTHROPIC, ANTHROPIC_CONFIGURATION);
+        getOrCreatePlaceholder(GEMINI_LLM_NAME, LlmType.GEMINI, GEMINI_CONFIGURATION);
 
-        PromptDto generalPrompt = getOrCreatePrompt(GENERAL_PROMPT_NAME, GENERAL_PROMPT_V1,
-            GENERAL_PROMPT_V2, "Added a note about admitting uncertainty");
-        PromptDto customerPrompt = getOrCreatePrompt(CUSTOMER_PROMPT_NAME, CUSTOMER_PROMPT_V1,
-            CUSTOMER_PROMPT_V2, "Added a warmer customer tone");
-        PromptDto internalPrompt = getOrCreatePrompt(INTERNAL_PROMPT_NAME, INTERNAL_PROMPT_V1,
-            INTERNAL_PROMPT_V2, "Ask agents to flag Support Lead escalations");
+        PromptDto generalPrompt = getOrCreatePrompt(GENERAL_PROMPT_NAME,
+            new Revision("system", "Initial version", GENERAL_PROMPT_V1),
+            new Revision("Marcus", "Added a note about admitting uncertainty", GENERAL_PROMPT_V2));
+        PromptDto customerPrompt = getOrCreatePrompt(CUSTOMER_PROMPT_NAME,
+            new Revision("system", "Initial version", CUSTOMER_PROMPT_V1),
+            new Revision("Marcus", "Added a warmer customer tone", CUSTOMER_PROMPT_V2),
+            new Revision("Marcus", "Check warranties with the mower registry tools", CUSTOMER_PROMPT_V3));
+        PromptDto internalPrompt = getOrCreatePrompt(INTERNAL_PROMPT_NAME,
+            new Revision("system", "Initial version", INTERNAL_PROMPT_V1),
+            new Revision("Marcus", "Ask agents to flag Support Lead escalations", INTERNAL_PROMPT_V2),
+            new Revision("Olivia", "Open RMAs with the RMA tools", INTERNAL_PROMPT_V3));
 
         CategoryDto customerCategory = getOrCreateCategory(CUSTOMER_CATEGORY_NAME,
             "Fictional customer-facing Zephyr One documentation used to demonstrate RAG");
@@ -162,16 +207,18 @@ public class DemoDataInitializer implements HasLogger {
 
         // General Assistant is the default, so the first chat works instantly without depending on
         // the documents having finished embedding.
-        AssistantDto general =
-            getOrCreateAssistant(GENERAL_ASSISTANT_NAME, true, llm, generalPrompt, List.of());
+        AssistantDto general = getOrCreateAssistant(GENERAL_ASSISTANT_NAME, true, llm,
+            generalPrompt, List.of(), List.of());
         AssistantDto customerSupport = getOrCreateAssistant(CUSTOMER_ASSISTANT_NAME, false, llm,
-            customerPrompt, List.of(customerCategory));
+            customerPrompt, List.of(customerCategory),
+            List.of(ToolAssignmentDto.ofBean(MOWER_TOOLS_BEAN)));
         getOrCreateAssistant(INTERNAL_ASSISTANT_NAME, false, llm, internalPrompt,
-            List.of(internalCategory));
+            List.of(internalCategory),
+            List.of(ToolAssignmentDto.ofBean(RMA_TOOLS_BEAN), ToolAssignmentDto.ofTool(LOOK_UP_MOWER_TOOL)));
 
-        // Pre-build a couple of conversations (and a matching inspector exchange) once the catalog is
-        // ready. The customer support assistant grounds the RAG showcase; the general assistant backs
-        // the second, non-RAG conversation.
+        // Pre-build the conversations (and their inspector exchanges) once the catalog is ready. The
+        // customer support assistant grounds the RAG and tool showcases; the general assistant backs
+        // the non-RAG conversation.
         conversationSeeder.seed(general, customerSupport);
     }
 
@@ -193,44 +240,38 @@ public class DemoDataInitializer implements HasLogger {
             });
     }
 
-    /** Seeds a disabled OpenAI LLM so the evaluator can see how to switch the demo to OpenAI. */
-    private void getOrCreateOpenAiPlaceholder() {
-        boolean exists = llmService.findAll().stream()
-            .anyMatch(l -> OPENAI_LLM_NAME.equals(l.getName()));
+    /** Seeds a disabled LLM so the evaluator can see how to switch the demo to a hosted provider. */
+    private void getOrCreatePlaceholder(String name, LlmType type, String configuration) {
+        boolean exists = llmService.findAll().stream().anyMatch(l -> name.equals(l.getName()));
         if (exists) {
             return;
         }
         LlmDto llm = LlmDto.builder()
-            .name(OPENAI_LLM_NAME)
+            .name(name)
             .enabled(false)
             .system(false)
-            .type(LlmType.OPEN_AI)
-            .configuration(OPENAI_CONFIGURATION)
+            .type(type)
+            .configuration(configuration)
             .build();
         llmService.save(llm);
-        logger().info("Created disabled OpenAI placeholder LLM.");
+        logger().info("Created disabled {} placeholder LLM.", type.getLabel());
     }
 
     /**
-     * Gets or creates a prompt, seeding it with two revisions on first creation so the revision
+     * Gets or creates a prompt, saving each revision in turn on first creation so the revision
      * history is populated. {@link PromptService#saveWithComment} records each revision via Envers.
      */
-    private PromptDto getOrCreatePrompt(String name, String contentV1, String contentV2,
-        String secondRevisionComment) {
+    private PromptDto getOrCreatePrompt(String name, Revision... revisions) {
         return promptService.findAll().stream()
             .filter(p -> name.equals(p.getName()))
             .findFirst()
             .orElseGet(() -> {
-                PromptDto prompt = PromptDto.builder()
-                    .name(name)
-                    .content(contentV1)
-                    .enabled(true)
-                    .system(true)
-                    .build();
-                prompt = promptService.saveWithComment(prompt, "system", "Initial version");
-                prompt.setContent(contentV2);
-                prompt = promptService.saveWithComment(prompt, "Marcus", secondRevisionComment);
-                logger().info("Created prompt '{}' with 2 revisions.", name);
+                PromptDto prompt = PromptDto.builder().name(name).enabled(true).build();
+                for (Revision revision : revisions) {
+                    prompt.setContent(revision.content());
+                    prompt = promptService.saveWithComment(prompt, revision.author(), revision.comment());
+                }
+                logger().info("Created prompt '{}' with {} revisions.", name, revisions.length);
                 return prompt;
             });
     }
@@ -249,7 +290,7 @@ public class DemoDataInitializer implements HasLogger {
     }
 
     private AssistantDto getOrCreateAssistant(String name, boolean defaultAssistant, LlmDto llm,
-        PromptDto prompt, List<CategoryDto> categories) {
+        PromptDto prompt, List<CategoryDto> categories, List<ToolAssignmentDto> tools) {
         return assistantService.findByFilter(AssistantFilter.builder().name(name).build())
             .stream().findFirst()
             .orElseGet(() -> {
@@ -260,6 +301,7 @@ public class DemoDataInitializer implements HasLogger {
                     .llm(llm)
                     .prompt(prompt)
                     .categories(new ArrayList<>(categories))
+                    .toolAssignments(new ArrayList<>(tools))
                     .build();
                 assistant.setId(assistantService.save(assistant));
                 logger().info("Created assistant '{}'.", name);
