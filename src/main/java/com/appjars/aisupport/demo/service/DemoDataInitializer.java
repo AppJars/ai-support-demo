@@ -24,6 +24,7 @@ import com.appjars.aisupport.business.service.CategoryService;
 import com.appjars.aisupport.business.service.DocumentService;
 import com.appjars.aisupport.business.service.LlmService;
 import com.appjars.aisupport.business.service.PromptService;
+import com.appjars.aisupport.business.service.integrations.channel.ChannelService;
 import com.appjars.aisupport.common.LlmType;
 import com.appjars.aisupport.demo.tools.MowerRegistryTools;
 import com.appjars.aisupport.demo.tools.RmaTools;
@@ -35,6 +36,11 @@ import com.appjars.aisupport.model.PromptDto;
 import com.appjars.aisupport.model.ToolAssignmentDto;
 import com.appjars.aisupport.model.filters.AssistantFilter;
 import com.appjars.aisupport.model.filters.DocumentFilter;
+import com.appjars.aisupport.model.integrations.channel.ChannelDto;
+import com.appjars.aisupport.model.integrations.channel.FacebookChannelDto;
+import com.appjars.aisupport.model.integrations.channel.InstagramChannelDto;
+import com.appjars.aisupport.model.integrations.channel.WebChannelDto;
+import com.appjars.aisupport.model.integrations.channel.WhatsappChannelDto;
 import com.appjars.service.HasLogger;
 
 import java.io.File;
@@ -65,6 +71,9 @@ import org.springframework.stereotype.Component;
  * answers differ. The customer one is assigned the whole {@link MowerRegistryTools} class; the
  * internal one the {@link RmaTools} class plus the single {@code lookUpMower} tool, showing both
  * kinds of tool assignment.</li>
+ * <li>one <b>channel</b> of each built-in type — WhatsApp, Facebook, Instagram and Web — with
+ * made-up credentials, so the Channels view shows how they look. None is connected to a provider,
+ * and the embedded chat a Web channel serves is disabled in the demo.</li>
  * </ul>
  * Once the catalog exists, {@link DemoConversationSeeder} adds a couple of pre-built conversations
  * and a matching LLM Inspector exchange. Every entity is created only if missing, so restarts are
@@ -169,7 +178,17 @@ public class DemoDataInitializer implements HasLogger {
     private final LlmService llmService;
     private final PromptService promptService;
     private final AssistantService assistantService;
+    private final ChannelService channelService;
     private final DemoConversationSeeder conversationSeeder;
+
+    // Channels -----------------------------------------------------------------------------------
+    // Made-up identifiers and tokens: the channels show up in the UI but reach no provider.
+    private static final String FAKE_ACCESS_TOKEN = "demo-token-not-valid";
+    private static final String WHATSAPP_CHANNEL_NAME = "Lumen WhatsApp";
+    private static final String FACEBOOK_CHANNEL_NAME = "Lumen Facebook";
+    private static final String INSTAGRAM_CHANNEL_NAME = "Lumen Instagram";
+    private static final String WEB_CHANNEL_NAME = "Lumen website";
+    private static final String FACEBOOK_PAGE_ID = "100000000000002";
 
     // Tool beans are assigned by their Spring bean name, tools by their method name.
     private static final String MOWER_TOOLS_BEAN = "mowerRegistryTools";
@@ -216,10 +235,27 @@ public class DemoDataInitializer implements HasLogger {
             List.of(internalCategory),
             List.of(ToolAssignmentDto.ofBean(RMA_TOOLS_BEAN), ToolAssignmentDto.ofTool(LOOK_UP_MOWER_TOOL)));
 
+        // Channels hand their conversations to the customer support assistant. Instagram starts
+        // disabled, to show both states.
+        ChannelDto whatsapp = getOrCreateChannel(WhatsappChannelDto.builder()
+            .name(WHATSAPP_CHANNEL_NAME).enabled(true).assistant(customerSupport)
+            .phoneNumber("15550102277").metaPhoneId("100000000000001")
+            .accessToken(FAKE_ACCESS_TOKEN).build());
+        getOrCreateChannel(FacebookChannelDto.builder()
+            .name(FACEBOOK_CHANNEL_NAME).enabled(true).assistant(customerSupport)
+            .pageId(FACEBOOK_PAGE_ID).accessToken(FAKE_ACCESS_TOKEN).build());
+        getOrCreateChannel(InstagramChannelDto.builder()
+            .name(INSTAGRAM_CHANNEL_NAME).enabled(false).assistant(customerSupport)
+            .instagramAccountId("17800000000000003").pageId(FACEBOOK_PAGE_ID)
+            .accessToken(FAKE_ACCESS_TOKEN).build());
+        ChannelDto web = getOrCreateChannel(WebChannelDto.builder()
+            .name(WEB_CHANNEL_NAME).enabled(true).assistant(customerSupport)
+            .origin("https://www.lumen.example").build());
+
         // Pre-build the conversations (and their inspector exchanges) once the catalog is ready. The
-        // customer support assistant grounds the RAG and tool showcases; the general assistant backs
-        // the non-RAG conversation.
-        conversationSeeder.seed(general, customerSupport);
+        // customer support assistant grounds the RAG, tool and channel showcases; the general
+        // assistant backs the non-RAG conversation.
+        conversationSeeder.seed(general, customerSupport, whatsapp, web);
     }
 
     private LlmDto getOrCreateLlm() {
@@ -306,6 +342,17 @@ public class DemoDataInitializer implements HasLogger {
                 assistant.setId(assistantService.save(assistant));
                 logger().info("Created assistant '{}'.", name);
                 return assistant;
+            });
+    }
+
+    private ChannelDto getOrCreateChannel(ChannelDto channel) {
+        return channelService.findAll().stream()
+            .filter(c -> channel.getName().equals(c.getName()))
+            .findFirst()
+            .orElseGet(() -> {
+                channel.setId(channelService.save(channel));
+                logger().info("Created channel '{}'.", channel.getName());
+                return channel;
             });
     }
 
