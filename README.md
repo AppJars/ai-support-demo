@@ -27,7 +27,18 @@ automatically (and skips anything that already exists on later restarts):
 | **Documents** | `Zephyr One Support Guide`, `Zephyr One Internal Playbook` | Fictional docs embedded as vectors for RAG |
 | **Tools** | `MowerRegistryTools`, `RmaTools` | `@Tool` beans over a fictional mower registry and RMA desk |
 | **Assistants** | `General Assistant` *(default)*, `Support Assistant`, `Support Assistant (Internal)` | Plain chat + two document-grounded assistants, each assigned its own tools |
-| **Conversations** | Four chats: support with a human takeover, general, a tool call and a voice note | Pre-built so the chat and LLM Inspector are populated on first run |
+| **Channels** | One WhatsApp, Facebook, Instagram and Web channel | Made-up credentials: they show how channels look, but reach no provider |
+| **Conversations** | Six chats: support with a human takeover, general, a tool call, a voice note, one from WhatsApp and one from the website | Pre-built so the chat and LLM Inspector are populated on first run |
+
+### Channels
+
+The **Channels** view lists one channel of each built-in type, all answered by the Support
+Assistant: WhatsApp, Facebook and Instagram (disabled), with made-up Meta identifiers and tokens, and
+a Web channel for `https://www.lumen.example`. They show how channels are configured, but none is
+connected: real ones need a Meta app (see the
+[documentation](https://docs.appjars.com/ai-support/administrator-features/configure-meta-channels/)),
+and a Web channel needs the embedded chat, which is disabled in `application.properties`. The seeded
+WhatsApp conversation is closed, so nobody replies to it with the fake token.
 
 ### Assistants and knowledge bases: seeing RAG clearly
 
@@ -65,7 +76,7 @@ Ollama model receives a note naming the image instead.
 
 ### Pre-seeded conversations
 
-So the app is not empty on first run, four conversations are seeded (no LLM is called to produce
+So the app is not empty on first run, six conversations are seeded (no LLM is called to produce
 them — the messages are fixed):
 
 - A **support chat** in **manual** mode: *Leo* (customer) asks the Support Assistant about error E-27,
@@ -77,6 +88,9 @@ them — the messages are fixed):
   `checkWarranty` tool before answering.
 - A **voice note chat**: Leo asks about the dock warranty with a recorded **voice note**; its
   transcript shows under the audio, and it is what the text-only model read.
+- A **WhatsApp chat**, already closed: a customer asks whether the Zephyr One handles a steep garden.
+  The chat list shows active conversations by default; filter by the closed status to see it.
+- A **website chat**: an anonymous visitor of the Web channel asks about charging times.
 
 This shows the visibility model (admins see every conversation and the admin-only note; each customer
 sees only their own), and it populates the **LLM Inspector** — open the support conversation there to
@@ -132,6 +146,7 @@ INFO  DemoDataInitializer  - Created prompt 'Support Prompt — Customer' with 3
 INFO  DemoDataInitializer  - Created category 'Internal Support Playbook'.
 INFO  DemoDataInitializer  - Embedded document 'Zephyr One Support Guide'.
 INFO  DemoDataInitializer  - Created assistant 'Support Assistant (Internal)'.
+INFO  DemoDataInitializer  - Created channel 'Lumen WhatsApp'.
 INFO  DemoConversationSeeder - Seeded demo conversations.
 ```
 
@@ -152,15 +167,15 @@ time. Ten tours are available:
 | Tour | Covers |
 |---|---|
 | **This page** | What the demo contains, how to sign in, and free mode |
-| **AI chat** | Conversation list, starting a chat, search and filter, writing and sending, choosing an assistant, and seeing RAG in action |
+| **AI chat** | Conversation list, starting a chat, search and filter, writing and sending, choosing an assistant, automatic and manual mode, RAG, tools and voice notes |
 | **Chat bubble** | The floating assistant: switching conversations, sending, moving and resizing it |
-| **Assistants** | The assistant list, creating one, and what the default assistant does |
-| **Prompts** | The prompt list, creating one, and what makes a good prompt |
-| **Language models** | Adding an Ollama or OpenAI provider, and its caveats |
+| **Assistants** | The assistant list, creating one, assigning tools, and what the default assistant does |
+| **Prompts** | The prompt list, creating one, and what makes a good prompt alongside AI Support's fixed rules |
+| **Language models** | The seeded models, adding an OpenAI, Anthropic, Gemini or Ollama provider with its content types, and the system LLM |
 | **Documents** | The knowledge base, uploading a document, and connecting it to an assistant |
 | **Categories** | Grouping documents and wiring them to assistants |
-| **LLM Inspector** | Picking a conversation, the exchange breakdown, and digging into a message |
-| **Channels** | The channel list, creating one, and connecting it to Meta |
+| **LLM Inspector** | Picking a conversation, the exchange breakdown (RAG chunks, tool calls, tokens), and digging into a message |
+| **Channels** | The seeded channels, creating one, and connecting it to Meta or a website |
 
 Starting a view tour while signed out takes you to the sign-in screen first; the tour is remembered
 for the session and resumes by itself once you pick an account, so you can launch any tour straight
@@ -175,8 +190,8 @@ Click **Sign in** and pick any of the four demo accounts — no password needed:
 
 | Account | Role | What it shows |
 |---------|------|---------------|
-| **Olivia** | Administrator | Support Lead — sees **every** customer conversation and can post internal, admin-only notes |
-| **Marcus** | Administrator | AI Manager — configures assistants, models, prompts and the knowledge base |
+| **Olivia** | Administrator | Support Lead — sees **every** customer conversation, can take one over from the assistant and post internal, admin-only notes |
+| **Marcus** | Administrator | AI Manager — configures assistants and their tools, models, prompts, the knowledge base and channels |
 | **Sophia** | Customer | Chats with support and the AI assistant; sees only her own conversations |
 | **Leo** | Customer | A second customer identity, handy for trying a multi-user conversation |
 
@@ -218,7 +233,8 @@ LLM as the system LLM.
 
 The navigation menu opens the management views: **Assistants**, **Prompts**, **Language models
 (LLMs)**, **Categories**, **Documents**, the **LLM Inspector** (to see the exact prompt, retrieved
-chunks and token usage of each exchange) and **Channels** (WhatsApp / Facebook / Instagram).
+chunks, tool calls and token usage of each exchange) and **Channels** (WhatsApp / Facebook /
+Instagram / Web).
 
 ---
 
